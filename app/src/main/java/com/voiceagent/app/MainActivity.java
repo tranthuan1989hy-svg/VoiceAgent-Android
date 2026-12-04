@@ -109,6 +109,19 @@ public class MainActivity extends Activity {
                 openApp(app); return;
             }
         }
+        // Natural Vietnamese scrolling commands.
+        if (s.contains("cuộn") || s.contains("lướt") || s.contains("kéo")) {
+            String direction = null;
+            if (s.contains("xuống") || s.contains("dưới")) direction = "down";
+            if (s.contains("lên") || s.contains("trên")) direction = "up";
+            if (direction != null) {
+                boolean longSwipe = s.contains("nhanh") || s.contains("nhiều") || s.contains("xa") || s.contains("mạnh");
+                if (!VoiceAgentAccessibilityService.isReady()) status.setText("Chưa bật Trợ năng VoiceAgent. Hãy bật quyền Trợ năng rồi thử lại.");
+                else if (VoiceAgentAccessibilityService.scroll(direction, longSwipe)) status.setText(direction.equals("down") ? "Đã cuộn xuống." : "Đã cuộn lên.");
+                else status.setText("Chưa cuộn được. Màn hình hiện tại có thể không hỗ trợ thao tác này.");
+                return;
+            }
+        }
         if(s.contains("soạn") || s.contains("viết") || s.contains("trả lời")) {
             status.setText("Đã nhận yêu cầu soạn nội dung. Bản V1 chưa kết nối GPT API; bạn có thể nhập/chỉnh sửa nội dung bên dưới.");
             draft.requestFocus(); return;
