@@ -5,112 +5,266 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.RecognitionListener;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.*;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    private TextView status, transcript;
+    private TextView status, transcript, listeningLabel;
     private EditText draft;
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
     private static final int REQ_AUDIO = 21;
     private final Map<String,String> apps = new LinkedHashMap<>();
+    private int bg = Color.rgb(10, 16, 29);
+    private int panel = Color.rgb(24, 33, 51);
+    private int accent = Color.rgb(73, 220, 204);
+    private boolean serviceRequested = false;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+        if (Build.VERSION.SDK_INT >= 23) getWindow().getDecorView().setSystemUiVisibility(0);
+
         apps.put("facebook","com.facebook.katana");
         apps.put("zalo","com.zing.zalo");
         apps.put("chrome","com.android.chrome");
         apps.put("messenger","com.facebook.orca");
         apps.put("youtube","com.google.android.youtube");
-        tts = new TextToSpeech(this, null);
+        tts = new TextToSpeech(this, result -> {
+            if (tts != null && result == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("vi", "VN"));
+        });
 
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(bg);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(28,32,28,24);
-        page.setGravity(Gravity.CENTER_HORIZONTAL);
-        page.setBackgroundColor(0xFFF7F8FA);
+        page.setPadding(dp(22), dp(20), dp(22), dp(28));
+        scroll.addView(page);
 
-        TextView title = new TextView(this);
-        title.setText("VOICEAGENT"); title.setTextSize(25); title.setTextColor(0xFF172033);
-        page.addView(title);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        TextView brand = text("VOICEAGENT", 13, accent, true);
+        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView version = text("ONE UI  •  BIXBY STYLE", 10, 0xFF9AA8BD, true);
+        top.addView(version);
+        page.addView(top);
 
-        status = new TextView(this);
-        status.setText("Sẵn sàng. Nhấn nút micro để ra lệnh.");
-        status.setTextSize(15); status.setPadding(0,18,0,12);
-        page.addView(status);
+        TextView greeting = text("Xin chào!", 30, Color.WHITE, true);
+        LinearLayout.LayoutParams greetLp = new LinearLayout.LayoutParams(-1, -2);
+        greetLp.topMargin = dp(26);
+        page.addView(greeting, greetLp);
+        TextView subtitle = text("Tôi có thể giúp bạn điều khiển điện thoại.", 14, 0xFFB5C0D1, false);
+        page.addView(subtitle);
 
-        Button mic = new Button(this); mic.setText("🎙 NÓI LỆNH");
-        page.addView(mic);
-        mic.setOnClickListener(v -> listen());
+        LinearLayout hero = card();
+        hero.setGravity(Gravity.CENTER);
+        hero.setPadding(dp(18), dp(22), dp(18), dp(22));
+        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(-1, -2);
+        heroLp.topMargin = dp(24);
+        page.addView(hero, heroLp);
 
-        transcript = new TextView(this);
-        transcript.setText("Lệnh của bạn sẽ hiển thị ở đây.");
-        transcript.setTextSize(16); transcript.setPadding(0,18,0,12);
-        page.addView(transcript);
+        TextView orb = text("✦", 42, Color.WHITE, true);
+        orb.setGravity(Gravity.CENTER);
+        orb.setBackground(circle(accent, 0xFF9FFFF2, dp(3)));
+        LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(dp(104), dp(104));
+        hero.addView(orb, orbLp);
+        orb.setElevation(dp(10));
+        orb.setOnClickListener(v -> startFloatingAssistant());
 
-        TextView label = new TextView(this);
-        label.setText("Nội dung cần gửi (nếu có):"); page.addView(label);
-        draft = new EditText(this);
-        draft.setMinLines(3); draft.setGravity(Gravity.TOP);
-        draft.setHint("GPT sẽ soạn nội dung tại đây...");
-        page.addView(draft, new LinearLayout.LayoutParams(-1, 0, 1));
+        listeningLabel = text("CHẠM ĐỂ BẬT TRỢ LÝ", 12, accent, true);
+        listeningLabel.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams listenLp = new LinearLayout.LayoutParams(-1, -2);
+        listenLp.topMargin = dp(18);
+        hero.addView(listeningLabel, listenLp);
+        TextView hint = text("Nói “Trợ lý” rồi đọc câu lệnh của bạn", 13, 0xFFB5C0D1, false);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
+        hintLp.topMargin = dp(7);
+        hero.addView(hint, hintLp);
 
-        Button floating = new Button(this); floating.setText("BẬT TRỢ LÝ NỔI + NGHE LỆNH");
-        page.addView(floating);
-        floating.setOnClickListener(v -> startFloatingAssistant());
+        LinearLayout stateCard = card();
+        stateCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams stateLp = new LinearLayout.LayoutParams(-1, -2);
+        stateLp.topMargin = dp(16);
+        page.addView(stateCard, stateLp);
+        TextView stateTitle = text("TRẠNG THÁI TRỢ LÝ", 11, 0xFF9AA8BD, true);
+        stateCard.addView(stateTitle);
+        status = text("Chưa bật nghe nền", 15, Color.WHITE, true);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(-1, -2);
+        statusLp.topMargin = dp(7);
+        stateCard.addView(status, statusLp);
 
-        Button access = new Button(this); access.setText("BẬT QUYỀN TRỢ NĂNG");
-        page.addView(access);
+        TextView quickTitle = text("THAO TÁC NHANH", 12, 0xFF9AA8BD, true);
+        LinearLayout.LayoutParams qTitleLp = new LinearLayout.LayoutParams(-1, -2);
+        qTitleLp.topMargin = dp(24);
+        page.addView(quickTitle, qTitleLp);
+
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+        rowLp.topMargin = dp(10);
+        page.addView(row1, rowLp);
+        addQuick(row1, "Facebook", "facebook");
+        addQuick(row1, "Zalo", "zalo");
+        addQuick(row1, "YouTube", "youtube");
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(-1, -2);
+        row2Lp.topMargin = dp(9);
+        page.addView(row2, row2Lp);
+        addQuick(row2, "Chrome", "chrome");
+        addQuick(row2, "Messenger", "messenger");
+        addQuick(row2, "Nói lệnh", "voice");
+
+        LinearLayout commandCard = card();
+        commandCard.setPadding(dp(16), dp(15), dp(16), dp(15));
+        LinearLayout.LayoutParams commandLp = new LinearLayout.LayoutParams(-1, -2);
+        commandLp.topMargin = dp(22);
+        page.addView(commandCard, commandLp);
+        TextView commandTitle = text("LỆNH GẦN ĐÂY", 11, 0xFF9AA8BD, true);
+        commandCard.addView(commandTitle);
+        transcript = text("Chưa có lệnh nào.", 14, Color.WHITE, false);
+        LinearLayout.LayoutParams transcriptLp = new LinearLayout.LayoutParams(-1, -2);
+        transcriptLp.topMargin = dp(9);
+        commandCard.addView(transcript, transcriptLp);
+
+        TextView accessTitle = text("QUYỀN ĐIỀU KHIỂN", 12, 0xFF9AA8BD, true);
+        LinearLayout.LayoutParams accessTitleLp = new LinearLayout.LayoutParams(-1, -2);
+        accessTitleLp.topMargin = dp(24);
+        page.addView(accessTitle, accessTitleLp);
+        Button access = button("Thiết lập quyền Trợ năng");
+        LinearLayout.LayoutParams accessLp = new LinearLayout.LayoutParams(-1, -2);
+        accessLp.topMargin = dp(10);
+        page.addView(access, accessLp);
         access.setOnClickListener(v -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
-        Button send = new Button(this); send.setText("XÁC NHẬN GỬI NỘI DUNG");
-        page.addView(send);
-        send.setOnClickListener(v -> confirmDraft());
+        TextView draftTitle = text("SOẠN NỘI DUNG", 12, 0xFF9AA8BD, true);
+        LinearLayout.LayoutParams draftTitleLp = new LinearLayout.LayoutParams(-1, -2);
+        draftTitleLp.topMargin = dp(22);
+        page.addView(draftTitle, draftTitleLp);
+        draft = new EditText(this);
+        draft.setTextColor(Color.WHITE);
+        draft.setHintTextColor(0xFF8997AA);
+        draft.setHint("Nhập nội dung cần xem lại...");
+        draft.setMinLines(2);
+        draft.setPadding(dp(14), dp(12), dp(14), dp(12));
+        draft.setBackground(round(panel, 0xFF3A4962, dp(14)));
+        page.addView(draft, new LinearLayout.LayoutParams(-1, -2));
+        Button confirm = button("Xác nhận nội dung");
+        LinearLayout.LayoutParams confirmLp = new LinearLayout.LayoutParams(-1, -2);
+        confirmLp.topMargin = dp(9);
+        page.addView(confirm, confirmLp);
+        confirm.setOnClickListener(v -> confirmDraft());
 
-        setContentView(page);
+        TextView footer = text("VoiceAgent • Trợ lý điều khiển bằng giọng nói", 11, 0xFF738198, false);
+        footer.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(-1, -2);
+        footerLp.topMargin = dp(24);
+        page.addView(footer, footerLp);
+        setContentView(scroll);
+
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+    }
+
+    private void addQuick(LinearLayout row, String label, String action) {
+        Button b = button(label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        row.addView(b, lp);
+        b.setTextSize(12);
+        b.setOnClickListener(v -> {
+            if ("voice".equals(action)) listen();
+            else openApp(action);
+        });
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(panel, 0xFF2D3A51, dp(20)));
+        return c;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value); t.setTextSize(size); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+
+    private Button button(String value) {
+        Button b = new Button(this);
+        b.setText(value); b.setTextColor(Color.WHITE); b.setTextSize(14);
+        b.setAllCaps(false);
+        b.setBackground(round(0xFF26364D, 0xFF43536B, dp(15)));
+        return b;
+    }
+
+    private GradientDrawable round(int color, int stroke, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color); d.setCornerRadius(radius); d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private GradientDrawable circle(int color, int stroke, int width) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL); d.setColor(color); d.setStroke(width, stroke);
+        return d;
+    }
+
+    private int dp(float value) {
+        return (int)(value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
     private void startFloatingAssistant() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
-            status.setText("Hãy cấp quyền micro, sau đó nhấn nút trợ lý nổi lần nữa.");
+            status.setText("Hãy cấp quyền micro rồi chạm bật trợ lý lần nữa.");
             return;
         }
-        if (android.os.Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
+        if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
             Intent overlay = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 android.net.Uri.parse("package:" + getPackageName()));
             startActivity(overlay);
-            status.setText("Hãy cho phép VoiceAgent hiển thị trên ứng dụng khác, rồi quay lại nhấn nút.");
+            status.setText("Cho phép VoiceAgent hiển thị trên ứng dụng khác, sau đó quay lại bật trợ lý.");
             return;
         }
         Intent service = new Intent(this, FloatingVoiceService.class);
-        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
-        else startService(service);
-        status.setText("Đã bật trợ lý nổi. Nói: 'Trợ lý VoiceAgent' rồi ra lệnh.");
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(service); else startService(service);
+        serviceRequested = true;
+        status.setText("Đang khởi động trợ lý nghe nền…");
+        listeningLabel.setText("TRỢ LÝ ĐANG ĐƯỢC KHỞI ĐỘNG");
     }
 
     private void listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             status.setText("Thiết bị chưa hỗ trợ nhận diện giọng nói."); return;
         }
-        if (recognizer != null) recognizer.destroy();
+        if (recognizer != null) { recognizer.destroy(); recognizer = null; }
         recognizer = SpeechRecognizer.createSpeechRecognizer(this);
         recognizer.setRecognitionListener(new RecognitionListener() {
-            public void onReadyForSpeech(Bundle p){ status.setText("Đang nghe..."); }
+            public void onReadyForSpeech(Bundle p){ status.setText("Đang nghe lệnh…"); }
             public void onBeginningOfSpeech(){}
             public void onRmsChanged(float r){}
             public void onBufferReceived(byte[] b){}
-            public void onEndOfSpeech(){ status.setText("Đang xử lý lệnh..."); }
-            public void onError(int e){ status.setText("Không nghe rõ. Hãy thử lại."); }
+            public void onEndOfSpeech(){ status.setText("Đang xử lý…"); }
+            public void onError(int e){ status.setText("Không nhận diện được. Hãy thử lại."); }
             public void onResults(Bundle r){
                 ArrayList<String> a=r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if(a!=null&&!a.isEmpty()){ transcript.setText(a.get(0)); handleCommand(a.get(0)); }
@@ -128,55 +282,47 @@ public class MainActivity extends Activity {
     private void handleCommand(String raw) {
         String s=raw.toLowerCase(Locale.ROOT);
         for(String app: apps.keySet()) {
-            if(s.contains("mở "+app) || s.equals(app) || s.contains("vào "+app)) {
-                openApp(app); return;
-            }
+            if(s.contains("mở "+app) || s.equals(app) || s.contains("vào "+app)) { openApp(app); return; }
         }
-        // Natural Vietnamese scrolling commands.
         if (s.contains("cuộn") || s.contains("lướt") || s.contains("kéo")) {
-            String direction = null;
-            if (s.contains("xuống") || s.contains("dưới")) direction = "down";
-            if (s.contains("lên") || s.contains("trên")) direction = "up";
+            String direction = (s.contains("xuống") || s.contains("dưới")) ? "down" :
+                ((s.contains("lên") || s.contains("trên")) ? "up" : null);
             if (direction != null) {
                 boolean longSwipe = s.contains("nhanh") || s.contains("nhiều") || s.contains("xa") || s.contains("mạnh");
-                if (!VoiceAgentAccessibilityService.isReady()) status.setText("Chưa bật Trợ năng VoiceAgent. Hãy bật quyền Trợ năng rồi thử lại.");
-                else if (VoiceAgentAccessibilityService.scroll(direction, longSwipe)) status.setText(direction.equals("down") ? "Đã cuộn xuống." : "Đã cuộn lên.");
-                else status.setText("Chưa cuộn được. Màn hình hiện tại có thể không hỗ trợ thao tác này.");
+                if (!VoiceAgentAccessibilityService.isReady()) status.setText("Cần bật quyền Trợ năng VoiceAgent.");
+                else status.setText(VoiceAgentAccessibilityService.scroll(direction, longSwipe) ? "Đã gửi thao tác cuộn." : "Không cuộn được ở màn hình này.");
                 return;
             }
         }
-        if(s.contains("soạn") || s.contains("viết") || s.contains("trả lời")) {
-            status.setText("Đã nhận yêu cầu soạn nội dung. Bản V1 chưa kết nối GPT API; bạn có thể nhập/chỉnh sửa nội dung bên dưới.");
-            draft.requestFocus(); return;
-        }
-        status.setText("Đã nhận lệnh: "+raw+". V1 hiện hỗ trợ mở ứng dụng và xác nhận nội dung.");
+        status.setText("Đã nhận lệnh: " + raw);
     }
 
     private void openApp(String name) {
         String pkg=apps.get(name);
+        if (pkg == null) return;
         Intent launch=getPackageManager().getLaunchIntentForPackage(pkg);
         if(launch==null){ status.setText(name+" chưa được cài đặt."); return; }
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(launch);
-        status.setText("Đã mở "+name+".");
+        try { startActivity(launch); status.setText("Đang mở "+name+"."); }
+        catch(Exception e) { status.setText("Không thể mở "+name+" lúc này."); }
     }
 
     private void confirmDraft() {
         String content=draft.getText().toString().trim();
         if(content.isEmpty()){ status.setText("Chưa có nội dung để xác nhận."); return; }
         new AlertDialog.Builder(this)
-            .setTitle("Xác nhận gửi nội dung")
-            .setMessage("Bạn có chắc chắn muốn gửi nội dung sau?\n\n"+content)
+            .setTitle("Xác nhận nội dung")
+            .setMessage("Bạn có chắc chắn muốn tiếp tục với nội dung này?\n\n"+content)
             .setNegativeButton("Sửa lại", (d,w)->{})
             .setPositiveButton("Tôi xác nhận", (d,w)->{
-                status.setText("Đã xác nhận. V1 chỉ hiển thị xác nhận; chưa tự bấm Gửi trong ứng dụng.");
-                Toast.makeText(this,"Bản V1 chưa tự gửi nội dung.",Toast.LENGTH_LONG).show();
+                status.setText("Đã xác nhận nội dung. Bản hiện tại chưa tự gửi trong ứng dụng khác.");
+                Toast.makeText(this,"Chưa có chức năng tự gửi.",Toast.LENGTH_LONG).show();
             }).show();
     }
 
     @Override protected void onDestroy() {
-        if(recognizer!=null) recognizer.destroy();
-        if(tts!=null) tts.shutdown();
+        if(recognizer!=null) { recognizer.destroy(); recognizer=null; }
+        if(tts!=null) { tts.shutdown(); tts=null; }
         super.onDestroy();
     }
 }
