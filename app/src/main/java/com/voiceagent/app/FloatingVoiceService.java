@@ -15,12 +15,14 @@ import android.os.Looper;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.animation.AlphaAnimation;
 import android.view.animation.Animation;
 import android.widget.Toast;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -29,17 +31,22 @@ public class FloatingVoiceService extends Service {
     private static final int NOTIFICATION_ID = 7301;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
+    private TextToSpeech tts;
     private WindowManager windowManager;
     private View glowDot;
     private boolean listening = false;
     private boolean armed = false;
     private long armedUntil = 0L;
     private boolean destroyed = false;
+    private long lastSpokenAt = 0L;
 
     @Override public void onCreate() {
         super.onCreate();
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification());
+        tts = new TextToSpeech(this, result -> {
+            if (tts != null && result == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("vi", "VN"));
+        });
         showGlowIndicator();
         beginRecognition();
     }
@@ -48,12 +55,9 @@ public class FloatingVoiceService extends Service {
         if (intent != null && "STOP_VOICE_AGENT".equals(intent.getAction())) stopSelf();
         return START_STICKY;
     }
-
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    private int dp(float value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
-    }
+    private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -71,11 +75,10 @@ public class FloatingVoiceService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("VoiceAgent đang hoạt động")
-            .setContentText("Nói 'Trợ lý' để gọi lệnh. Chạm đốm sáng để mở cài đặt.")
+            .setContentText("Nói 'Trợ lý' để gọi lệnh. Chạm đốm sáng để mở ứng dụng.")
             .setOngoing(true).addAction(android.R.drawable.ic_media_pause, "Tắt nghe", pending).build();
     }
 
-    // A small glowing dot replaces the large text bubble. Tap it to open the full app.
     private void showGlowIndicator() {
         if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) return;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -86,7 +89,7 @@ public class FloatingVoiceService extends Service {
         shape.setStroke(dp(2), 0xFFFFFFFF);
         dot.setBackground(shape);
         dot.setElevation(dp(9));
-        dot.setContentDescription("VoiceAgent đang nghe. Chạm để mở cài đặt.");
+        dot.setContentDescription("VoiceAgent đang nghe. Chạm để mở ứng dụng.");
         dot.setOnClickListener(v -> {
             Intent open = new Intent(this, MainActivity.class);
             open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -97,16 +100,11 @@ public class FloatingVoiceService extends Service {
             Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.TOP | Gravity.END;
-        p.x = dp(12);
-        p.y = dp(12);
+        p.gravity = Gravity.TOP | Gravity.END; p.x = dp(12); p.y = dp(12);
         try {
-            windowManager.addView(dot, p);
-            glowDot = dot;
+            windowManager.addView(dot, p); glowDot = dot;
             AlphaAnimation pulse = new AlphaAnimation(0.55f, 1.0f);
-            pulse.setDuration(850);
-            pulse.setRepeatMode(Animation.REVERSE);
-            pulse.setRepeatCount(Animation.INFINITE);
+            pulse.setDuration(850); pulse.setRepeatMode(Animation.REVERSE); pulse.setRepeatCount(Animation.INFINITE);
             dot.startAnimation(pulse);
         } catch (Exception ignored) { }
     }
@@ -114,7 +112,8 @@ public class FloatingVoiceService extends Service {
     private void beginRecognition() {
         if (destroyed || listening) return;
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            showToast("Thiết bị chưa hỗ trợ nhận diện giọng nói.");
+            showToast("Điện thoại chưa hỗ trợ nhận diện giọng nói tiếng Việt.");
+            speak("Điện thoại chưa hỗ trợ nhận diện giọng nói.");
             return;
         }
         try {
@@ -126,73 +125,85 @@ public class FloatingVoiceService extends Service {
                 @Override public void onRmsChanged(float v) { }
                 @Override public void onBufferReceived(byte[] b) { }
                 @Override public void onEndOfSpeech() { listening = false; }
-                @Override public void onError(int e) { listening = false; scheduleRestart(1200); }
+                @Override public void onError(int e) { listening = false; scheduleRestart(1300); }
                 @Override public void onResults(android.os.Bundle r) {
                     listening = false;
                     ArrayList<String> a = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (a != null && !a.isEmpty()) processPhrase(a.get(0));
-                    scheduleRestart(500);
+                    scheduleRestart(700);
                 }
                 @Override public void onPartialResults(android.os.Bundle b) { }
                 @Override public void onEvent(int t, android.os.Bundle b) { }
             });
             Intent request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             request.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN");
+            request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "vi-VN");
             request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
             recognizer.startListening(request);
-        } catch (Exception e) {
-            listening = false;
-            scheduleRestart(1600);
-        }
+        } catch (Exception e) { listening = false; scheduleRestart(1800); }
     }
 
     private void scheduleRestart(long delay) {
         handler.postDelayed(() -> { if (!destroyed) beginRecognition(); }, delay);
     }
 
-    private void processPhrase(String phrase) {
-        String s = phrase.toLowerCase(Locale.ROOT).trim()
+    private String normalize(String value) {
+        return value.toLowerCase(new Locale("vi", "VN")).trim()
             .replaceAll("[.!?,;:]", " ").replaceAll("\\s+", " ").trim();
+    }
 
-        // Wake phrase is now simply "trợ lý".
+    private void processPhrase(String phrase) {
+        String s = normalize(phrase);
         int wakeAt = s.indexOf("trợ lý");
         if (wakeAt >= 0) {
             String command = (s.substring(0, wakeAt) + " " + s.substring(wakeAt + "trợ lý".length())).trim();
             command = command.replaceAll("\\s+", " ").trim();
             if (command.isEmpty()) {
-                armed = true;
-                armedUntil = System.currentTimeMillis() + 15000L;
-                showToast("Tôi đang nghe. Hãy nói lệnh.");
+                armed = true; armedUntil = System.currentTimeMillis() + 12000L;
+                showToast("Tôi đang nghe.");
+                speak("Tôi đang nghe. Bạn hãy nói lệnh.");
                 return;
             }
-            armed = false;
-            executeCommand(command);
-            return;
+            armed = false; executeCommand(command); return;
         }
-
         if (armed && System.currentTimeMillis() <= armedUntil) {
-            armed = false;
-            executeCommand(s);
-        } else {
-            armed = false;
-        }
+            armed = false; executeCommand(s);
+        } else armed = false;
     }
 
-    private void executeCommand(String s) {
-        s = s.toLowerCase(Locale.ROOT).trim();
-        if (s.contains("dừng nghe") || s.contains("tắt trợ lý")) { stopSelf(); return; }
+    private void executeCommand(String raw) {
+        String s = normalize(raw);
+        if (s.isEmpty()) return;
+
+        if (s.contains("dừng nghe") || s.contains("tắt trợ lý") || s.contains("ngừng hoạt động")) {
+            speak("Tôi sẽ tắt nghe.");
+            handler.postDelayed(this::stopSelf, 500); return;
+        }
+
+        if (s.contains("quay lại") || s.equals("trở lại") || s.equals("back")) {
+            reply(VoiceAgentAccessibilityService.global("back"), "Đã quay lại.", "Không thực hiện được. Hãy bật quyền Trợ năng VoiceAgent."); return;
+        }
+        if (s.contains("màn hình chính") || s.equals("về trang chủ") || s.equals("về nhà")) {
+            reply(VoiceAgentAccessibilityService.global("home"), "Đã về màn hình chính.", "Không thực hiện được. Hãy bật quyền Trợ năng."); return;
+        }
+        if (s.contains("mở thông báo") || s.contains("kéo thanh thông báo")) {
+            reply(VoiceAgentAccessibilityService.global("notifications"), "Đã mở bảng thông báo.", "Hãy bật quyền Trợ năng VoiceAgent."); return;
+        }
+        if (s.contains("cài đặt nhanh") || s.contains("bật tắt nhanh")) {
+            reply(VoiceAgentAccessibilityService.global("quick_settings"), "Đã mở cài đặt nhanh.", "Hãy bật quyền Trợ năng VoiceAgent."); return;
+        }
 
         if (s.contains("cuộn") || s.contains("lướt") || s.contains("kéo")) {
             String direction = null;
             if (s.contains("xuống") || s.contains("dưới")) direction = "down";
-            if (s.contains("lên") || s.contains("trên")) direction = "up";
+            else if (s.contains("lên") || s.contains("trên")) direction = "up";
             if (direction != null) {
-                boolean longSwipe = s.contains("nhanh") || s.contains("nhiều") || s.contains("xa");
+                boolean longSwipe = s.contains("nhanh") || s.contains("nhiều") || s.contains("xa") || s.contains("mạnh");
                 boolean ok = VoiceAgentAccessibilityService.scroll(direction, longSwipe);
-                showToast(ok ? (direction.equals("down") ? "Đã cuộn xuống." : "Đã cuộn lên.")
-                    : "Chưa cuộn được. Hãy bật Trợ năng VoiceAgent.");
-                return;
+                reply(ok, direction.equals("down") ? "Đã cuộn xuống." : "Đã cuộn lên.",
+                    "Chưa cuộn được. Hãy bật quyền Trợ năng VoiceAgent."); return;
             }
         }
 
@@ -203,13 +214,39 @@ public class FloatingVoiceService extends Service {
                 Intent launch = getPackageManager().getLaunchIntentForPackage(packages[i]);
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try { startActivity(launch); showToast("Đang mở " + names[i]); }
-                    catch (Exception e) { showToast("Android chưa cho phép mở ứng dụng lúc này."); }
-                } else showToast(names[i] + " chưa được cài đặt.");
+                    try { startActivity(launch); speak("Đang mở " + names[i] + "."); showToast("Đang mở " + names[i]); }
+                    catch (Exception e) { speak("Tôi chưa mở được ứng dụng này."); }
+                } else { speak(names[i] + " chưa được cài đặt."); }
                 return;
             }
         }
-        showToast("Tôi nghe được: " + s + ". Lệnh này chưa được hỗ trợ.");
+
+        String target = null;
+        if (s.startsWith("nhấn vào ")) target = s.substring("nhấn vào ".length()).trim();
+        else if (s.startsWith("bấm vào ")) target = s.substring("bấm vào ".length()).trim();
+        else if (s.startsWith("chạm vào ")) target = s.substring("chạm vào ".length()).trim();
+        if (target != null && !target.isEmpty()) {
+            boolean ok = VoiceAgentAccessibilityService.clickText(target);
+            reply(ok, "Đã nhấn vào " + target + ".", "Tôi không tìm thấy nút " + target + " trên màn hình. Hãy kiểm tra quyền Trợ năng."); return;
+        }
+
+        speak("Tôi đã nghe: " + s + ". Lệnh này chưa được hỗ trợ.");
+        showToast("Đã nghe: " + s);
+    }
+
+    private void reply(boolean ok, String yes, String no) { speak(ok ? yes : no); showToast(ok ? yes : no); }
+
+    private void speak(String message) {
+        if (tts == null || destroyed) return;
+        long now = System.currentTimeMillis();
+        if (now - lastSpokenAt < 350) return;
+        lastSpokenAt = now;
+        handler.post(() -> {
+            if (tts != null && !destroyed) {
+                if (Build.VERSION.SDK_INT >= 21) tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, "va_" + now);
+                else tts.speak(message, TextToSpeech.QUEUE_FLUSH, null);
+            }
+        });
     }
 
     private void showToast(String message) {
@@ -217,9 +254,9 @@ public class FloatingVoiceService extends Service {
     }
 
     @Override public void onDestroy() {
-        destroyed = true;
-        handler.removeCallbacksAndMessages(null);
+        destroyed = true; handler.removeCallbacksAndMessages(null);
         if (recognizer != null) { recognizer.cancel(); recognizer.destroy(); recognizer = null; }
+        if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
         if (glowDot != null) {
             glowDot.clearAnimation();
             if (windowManager != null) { try { windowManager.removeView(glowDot); } catch (Exception ignored) { } }
