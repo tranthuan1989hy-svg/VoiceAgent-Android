@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">VoiceAgent</string>
+    <string name="accessibility_description">Cho phép VoiceAgent đọc cấu trúc giao diện đang hiển thị để hỗ trợ thao tác theo yêu cầu.</string>
+</resources>
