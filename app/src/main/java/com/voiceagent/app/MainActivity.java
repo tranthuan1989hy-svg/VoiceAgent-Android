@@ -62,6 +62,10 @@ public class MainActivity extends Activity {
         draft.setHint("GPT sẽ soạn nội dung tại đây...");
         page.addView(draft, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        Button floating = new Button(this); floating.setText("BẬT TRỢ LÝ NỔI + NGHE LỆNH");
+        page.addView(floating);
+        floating.setOnClickListener(v -> startFloatingAssistant());
+
         Button access = new Button(this); access.setText("BẬT QUYỀN TRỢ NĂNG");
         page.addView(access);
         access.setOnClickListener(v -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
@@ -73,6 +77,25 @@ public class MainActivity extends Activity {
         setContentView(page);
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+    }
+
+    private void startFloatingAssistant() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+            status.setText("Hãy cấp quyền micro, sau đó nhấn nút trợ lý nổi lần nữa.");
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) {
+            Intent overlay = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + getPackageName()));
+            startActivity(overlay);
+            status.setText("Hãy cho phép VoiceAgent hiển thị trên ứng dụng khác, rồi quay lại nhấn nút.");
+            return;
+        }
+        Intent service = new Intent(this, FloatingVoiceService.class);
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service);
+        else startService(service);
+        status.setText("Đã bật trợ lý nổi. Nói: 'Trợ lý VoiceAgent' rồi ra lệnh.");
     }
 
     private void listen() {
