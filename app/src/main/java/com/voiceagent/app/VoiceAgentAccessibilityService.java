@@ -7,15 +7,55 @@ import android.os.Build;
 import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import java.util.List;
+import java.util.Locale;
 
-/** Accessibility bridge for user-requested screen scrolling. */
+/** Accessibility bridge for explicit user-requested navigation and screen actions. */
 public class VoiceAgentAccessibilityService extends AccessibilityService {
     private static volatile VoiceAgentAccessibilityService instance;
+
     @Override public void onServiceConnected() { super.onServiceConnected(); instance = this; }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
     @Override public void onInterrupt() { }
     @Override public void onDestroy() { if (instance == this) instance = null; super.onDestroy(); }
     public static boolean isReady() { return instance != null; }
+
+    public static boolean global(String action) {
+        VoiceAgentAccessibilityService s = instance;
+        if (s == null) return false;
+        if ("back".equals(action)) return s.performGlobalAction(GLOBAL_ACTION_BACK);
+        if ("home".equals(action)) return s.performGlobalAction(GLOBAL_ACTION_HOME);
+        if ("notifications".equals(action)) return s.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+        if ("quick_settings".equals(action)) return s.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS);
+        return false;
+    }
+
+    /** Click a visible, exact-ish label chosen by the user. */
+    public static boolean clickText(String label) {
+        VoiceAgentAccessibilityService s = instance;
+        if (s == null || label == null || label.trim().isEmpty()) return false;
+        AccessibilityNodeInfo root = s.getRootInActiveWindow();
+        if (root == null) return false;
+        try {
+            List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByText(label.trim());
+            if (matches == null) return false;
+            for (AccessibilityNodeInfo node : matches) {
+                AccessibilityNodeInfo current = node;
+                while (current != null) {
+                    if (current.isClickable() && current.isEnabled()) {
+                        boolean ok = current.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                        if (ok) return true;
+                    }
+                    AccessibilityNodeInfo parent = current.getParent();
+                    if (current != node) current.recycle();
+                    current = parent;
+                }
+            }
+            return false;
+        } finally {
+            root.recycle();
+        }
+    }
 
     // down reveals lower content; up reveals higher content.
     public static boolean scroll(String direction, boolean longSwipe) {
@@ -36,6 +76,7 @@ public class VoiceAgentAccessibilityService extends AccessibilityService {
         GestureDescription gesture = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, longSwipe ? 520L : 300L)).build();
         return service.dispatchGesture(gesture, null, null);
     }
+
     private static boolean tryScrollNode(AccessibilityNodeInfo node, boolean forward) {
         if (node == null) return false;
         if (node.isScrollable()) {
@@ -44,7 +85,11 @@ public class VoiceAgentAccessibilityService extends AccessibilityService {
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) { boolean done = tryScrollNode(child, forward); child.recycle(); if (done) return true; }
+            if (child != null) {
+                boolean done = tryScrollNode(child, forward);
+                child.recycle();
+                if (done) return true;
+            }
         }
         return false;
     }
