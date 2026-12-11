@@ -250,6 +250,8 @@ public class MainActivity extends Activity {
         serviceRequested = true;
         status.setText("Đang khởi động trợ lý nghe nền…");
         listeningLabel.setText("TRỢ LÝ ĐANG ĐƯỢC KHỞI ĐỘNG");
+        Toast.makeText(this, "VoiceAgent đã khởi động. Bạn có thể quay về ứng dụng khác; biểu tượng nổi luôn ở trên màn hình.", Toast.LENGTH_LONG).show();
+        new android.os.Handler(getMainLooper()).postDelayed(this::finish, 900);
     }
 
     private void listen() {
