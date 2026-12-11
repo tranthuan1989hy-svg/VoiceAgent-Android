@@ -98,6 +98,38 @@ public class VoiceAgentAccessibilityService extends AccessibilityService {
         out.append(item);
     }
 
+    /** Set text in the currently focused editable field. The user must focus the field first. */
+    public static boolean setFocusedText(String value) {
+        VoiceAgentAccessibilityService s = instance;
+        if (s == null || value == null) return false;
+        AccessibilityNodeInfo root = s.getRootInActiveWindow();
+        if (root == null) return false;
+        try {
+            AccessibilityNodeInfo focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            if (focused == null) return false;
+            try {
+                if (!focused.isEditable() || !focused.isEnabled()) return false;
+                android.os.Bundle args = new android.os.Bundle();
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+                return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            } finally { focused.recycle(); }
+        } finally { root.recycle(); }
+    }
+
+    /** Swipe horizontally in the active app. */
+    public static boolean swipe(String direction) {
+        VoiceAgentAccessibilityService service = instance;
+        if (service == null || Build.VERSION.SDK_INT < 24) return false;
+        DisplayMetrics dm = service.getResources().getDisplayMetrics();
+        float y = dm.heightPixels * 0.50f;
+        float startX = "left".equals(direction) ? dm.widthPixels * 0.82f : dm.widthPixels * 0.18f;
+        float endX = "left".equals(direction) ? dm.widthPixels * 0.18f : dm.widthPixels * 0.82f;
+        Path path = new Path(); path.moveTo(startX, y); path.lineTo(endX, y);
+        GestureDescription gesture = new GestureDescription.Builder()
+            .addStroke(new GestureDescription.StrokeDescription(path, 0, 350L)).build();
+        return service.dispatchGesture(gesture, null, null);
+    }
+
     // down reveals lower content; up reveals higher content.
     public static boolean scroll(String direction, boolean longSwipe) {
         VoiceAgentAccessibilityService service = instance;
