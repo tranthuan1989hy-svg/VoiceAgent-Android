@@ -71,7 +71,7 @@ object LocalAiBridge {
     fun ask(context: Context, prompt: String, callback: Callback) {
         executor.execute {
             try {
-                val answer = getConversation(context).sendMessage(prompt).text
+                val answer = getConversation(context).sendMessage(prompt).toString()
                 callback.onResult(answer.ifBlank { "Tôi chưa tạo được câu trả lời, bạn thử diễn đạt lại nhé." })
             } catch (t: Throwable) {
                 callback.onError("AI cục bộ chưa khởi động được: " + (t.message ?: "lỗi không xác định"))
@@ -107,7 +107,7 @@ object LocalAiBridge {
                         Bước: ${step + 1}/6
                         Kết quả quan sát gần nhất: $observation
                     """.trimIndent()
-                    val raw = chat.sendMessage(prompt).text
+                    val raw = chat.sendMessage(prompt).toString()
                     val start = raw.indexOf('{')
                     val end = raw.lastIndexOf('}')
                     if (start < 0 || end <= start) {
