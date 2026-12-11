@@ -5,6 +5,11 @@ on:
   push:
     branches: [ "main" ]
 
+# Keep only the newest build active when several commits arrive quickly.
+concurrency:
+  group: voiceagent-android-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
