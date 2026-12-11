@@ -1,26 +1,40 @@
-# VoiceAgent Android V1 (bản khung thử nghiệm)
+# VoiceAgent Android 1.1
 
-## Hiện có
-- Ứng dụng Android Java, package `com.voiceagent.app`.
-- Nhận lệnh tiếng Việt bằng nút micro.
-- Mở Facebook, Zalo, Chrome, Messenger, YouTube nếu đã cài.
-- Ô soạn nội dung và hộp thoại xác nhận.
-- Trang cài đặt quyền Accessibility để chuẩn bị cho điều khiển giao diện.
+Trợ lý điều khiển điện thoại Android bằng giọng nói tiếng Việt. Ứng dụng được tối ưu giao diện gọn nhẹ cho điện thoại Samsung.
 
-## Chưa có trong V1
-- Chưa kết nối GPT API.
-- Chưa tự đọc tin nhắn riêng tư.
-- Chưa tự điền/gửi tin nhắn, bình luận hay đăng bài.
-- Chưa có wake-word chạy nền; dùng Bixby để mở VoiceAgent.
-- Chưa có APK đã biên dịch/kiểm thử.
+## Tính năng hiện có trong mã nguồn
 
-## Mở bằng Android Studio
-1. Tạo repository GitHub mới, ví dụ `VoiceAgent-Android`.
-2. Tải ZIP này và giải nén.
-3. Mở thư mục gốc trong Android Studio.
-4. Chờ Gradle Sync, sau đó Build > Build APK(s).
-5. Cài APK lên Samsung và cấp quyền Microphone.
-6. Chỉ bật Accessibility khi bạn hiểu quyền này cho phép ứng dụng đọc cấu trúc giao diện.
+- Nhận lệnh tiếng Việt bằng micro trong ứng dụng.
+- Nhận câu gọi "Trợ lý" trong phiên nghe nền khi dịch vụ đang chạy.
+- Hiển thị chấm sáng nổi trên màn hình; chạm để mở VoiceAgent.
+- Mở Facebook, Zalo, Chrome, Messenger và YouTube.
+- Điều hướng bằng Trợ năng: cuộn lên/xuống, quay lại, về màn hình chính, mở bảng thông báo/cài đặt nhanh, chạm nút theo nhãn hiển thị.
+- Phản hồi bằng giọng nói tiếng Việt.
+- Có màn hình soạn và xem lại nội dung; không tự gửi tin nhắn hoặc đăng bài.
 
-## Lưu ý an toàn
-Bản V1 không tự gửi nội dung. Trước khi bổ sung thao tác gửi, cần có màn hình xem trước, xác nhận rõ ràng cho từng nội dung và kiểm tra đúng người nhận/đúng nơi đăng. Không lưu API key trong mã nguồn hoặc GitHub.
+## Cài đặt và cấp quyền trên Samsung
+
+1. Cài APK và mở VoiceAgent.
+2. Cho phép Microphone. Cho phép thông báo nếu Android hỏi.
+3. Chạm nút trợ lý nổi trong ứng dụng và cấp quyền "Hiển thị trên ứng dụng khác".
+4. Vào Cài đặt > Hỗ trợ > Ứng dụng đã cài đặt (tên mục có thể khác theo One UI) > VoiceAgent, bật dịch vụ Trợ năng khi bạn đồng ý.
+5. Quay lại VoiceAgent, bật trợ lý. Khi hoạt động sẽ có thông báo foreground service và chấm sáng nổi.
+6. Nói "Trợ lý" rồi đọc lệnh, ví dụ "mở Zalo", "cuộn xuống", "quay lại", "về màn hình chính".
+7. Nói "tắt trợ lý" hoặc dùng nút Tắt nghe trong thông báo để dừng.
+
+## Giới hạn cần biết
+
+- Từ đánh thức dùng Android SpeechRecognizer, không phải mô hình wake-word ngoại tuyến chuyên dụng. Khả năng nhận "Trợ lý" liên tục phụ thuộc dịch vụ nhận dạng giọng nói, mạng, pin và chính sách nền của từng máy; không cam kết hoạt động tuyệt đối khi khóa màn hình.
+- Android hiển thị chỉ báo micro khi ứng dụng đang nghe. Dịch vụ nghe nền tiêu thụ pin và có thể bị One UI giới hạn; có thể cần cho phép hoạt động nền trong cài đặt Pin.
+- Thao tác Trợ năng chỉ thực hiện khi người dùng tự bật quyền. Một số màn hình/ứng dụng không cho phép tự động thao tác.
+- Bản này chưa có kết nối ChatGPT/API và chưa tự đọc nội dung riêng tư.
+- Không tự gửi tin nhắn, bình luận hoặc đăng bài. Cần có bước xem trước và xác nhận rõ ràng trước khi bổ sung bất kỳ hành động gửi nào.
+- Không nhúng API key hoặc mật khẩu vào mã nguồn.
+
+## Biên dịch
+
+Repository có GitHub Actions để tạo APK debug:
+- Vào tab Actions.
+- Chọn "Build VoiceAgent APK".
+- Mở lần chạy mới nhất thành công.
+- Tải artifact "VoiceAgent-debug-apk" trong phần Artifacts.
