@@ -182,6 +182,13 @@ public class FloatingVoiceService extends Service {
             handler.postDelayed(this::stopSelf, 500); return;
         }
 
+        if (s.contains("đọc màn hình") || s.contains("đọc nội dung") || s.contains("đọc trang này") || s.contains("đọc thông tin")) {
+            String visible = VoiceAgentAccessibilityService.readScreenText();
+            if (visible.isEmpty()) speak("Tôi chưa đọc được nội dung. Hãy bật quyền Trợ năng và thử lại.");
+            else speak(visible);
+            return;
+        }
+
         if (s.contains("quay lại") || s.equals("trở lại") || s.equals("back")) {
             reply(VoiceAgentAccessibilityService.global("back"), "Đã quay lại.", "Không thực hiện được. Hãy bật quyền Trợ năng VoiceAgent."); return;
         }
