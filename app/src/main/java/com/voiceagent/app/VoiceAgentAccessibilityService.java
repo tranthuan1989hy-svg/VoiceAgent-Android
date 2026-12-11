@@ -57,6 +57,47 @@ public class VoiceAgentAccessibilityService extends AccessibilityService {
         }
     }
 
+    /** Read visible text and content descriptions from the active screen. */
+    public static String readScreenText() {
+        VoiceAgentAccessibilityService s = instance;
+        if (s == null) return "";
+        AccessibilityNodeInfo root = s.getRootInActiveWindow();
+        if (root == null) return "";
+        StringBuilder out = new StringBuilder();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        try {
+            collectVisibleText(root, out, seen);
+        } finally {
+            root.recycle();
+        }
+        String result = out.toString().trim();
+        if (result.length() > 3500) result = result.substring(0, 3500);
+        return result;
+    }
+
+    private static void collectVisibleText(AccessibilityNodeInfo node, StringBuilder out, java.util.Set<String> seen) {
+        if (node == null || out.length() >= 3500) return;
+        CharSequence text = node.getText();
+        CharSequence description = node.getContentDescription();
+        appendUnique(out, seen, text);
+        appendUnique(out, seen, description);
+        for (int i = 0; i < node.getChildCount() && out.length() < 3500; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                collectVisibleText(child, out, seen);
+                child.recycle();
+            }
+        }
+    }
+
+    private static void appendUnique(StringBuilder out, java.util.Set<String> seen, CharSequence value) {
+        if (value == null) return;
+        String item = value.toString().trim();
+        if (item.isEmpty() || !seen.add(item)) return;
+        if (out.length() > 0) out.append(". ");
+        out.append(item);
+    }
+
     // down reveals lower content; up reveals higher content.
     public static boolean scroll(String direction, boolean longSwipe) {
         VoiceAgentAccessibilityService service = instance;
