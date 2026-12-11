@@ -31,6 +31,7 @@ import android.widget.Toast;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Locale;
+import org.json.JSONObject;
 
 public class FloatingVoiceService extends Service {
     private static final String CHANNEL = "voiceagent_listening";
@@ -285,7 +286,7 @@ public class FloatingVoiceService extends Service {
         String[] names = {"facebook", "zalo", "chrome", "messenger", "youtube"};
         String[] packages = {"com.facebook.katana", "com.zing.zalo", "com.android.chrome", "com.facebook.orca", "com.google.android.youtube"};
         for (int i = 0; i < names.length; i++) {
-            if (s.contains("mở " + names[i]) || s.equals(names[i]) || s.contains("vào " + names[i])) {
+            if (s.equals("mở " + names[i]) || s.equals(names[i]) || s.equals("vào " + names[i])) {
                 Intent launch = getPackageManager().getLaunchIntentForPackage(packages[i]);
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -308,17 +309,100 @@ public class FloatingVoiceService extends Service {
         }
 
         if (LocalAiBridge.isModelInstalled(this)) {
-            speak("Để tôi suy nghĩ một chút.");
-            LocalAiBridge.ask(this, s, new LocalAiBridge.Callback() {
-                @Override public void onResult(String answer) { speak(answer); }
-                @Override public void onError(String message) { speak(message); }
-            });
+            speak("Tôi đang phân tích yêu cầu và kiểm tra màn hình.");
+            LocalAiBridge.runAgent(this, s, VoiceAgentAccessibilityService.readScreenText(),
+                new LocalAiBridge.AgentToolExecutor() {
+                    @Override public String execute(String tool, String argumentsJson) {
+                        return executeAgentTool(tool, argumentsJson);
+                    }
+                },
+                new LocalAiBridge.Callback() {
+                    @Override public void onResult(String answer) { speak(answer); }
+                    @Override public void onError(String message) { speak(message); }
+                });
         } else {
             speak("Tôi đã nghe: " + s + ". Các thao tác cơ bản vẫn hoạt động. Để trò chuyện thông minh ngoại tuyến, hãy cài bộ não AI bằng câu lệnh tải bộ não AI.");
             showToast("Chưa cài mô hình AI cục bộ.");
         }
     }
 
+
+    /** Executes only the small, explicitly allow-listed tool set requested by the local planner. */
+    private String executeAgentTool(String tool, String argumentsJson) {
+        try {
+            JSONObject args = new JSONObject(argumentsJson == null ? "{}" : argumentsJson);
+            if ("open_app".equals(tool)) {
+                String app = args.optString("app", "").toLowerCase(Locale.ROOT);
+                String[] names = {"facebook", "zalo", "chrome", "messenger", "youtube"};
+                String[] packages = {"com.facebook.katana", "com.zing.zalo", "com.android.chrome", "com.facebook.orca", "com.google.android.youtube"};
+                for (int i = 0; i < names.length; i++) {
+                    if (names[i].equals(app)) {
+                        Intent launch = getPackageManager().getLaunchIntentForPackage(packages[i]);
+                        if (launch == null) return app + " chưa được cài đặt.";
+                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(launch);
+                        Thread.sleep(900L);
+                        return "Đã gửi yêu cầu mở " + app + ". Màn hình hiện tại: " + VoiceAgentAccessibilityService.readScreenText();
+                    }
+                }
+                return "Ứng dụng không nằm trong danh sách được cấp quyền.";
+            }
+            if ("read_screen".equals(tool)) {
+                Thread.sleep(350L);
+                String visible = VoiceAgentAccessibilityService.readScreenText();
+                return visible.isEmpty() ? "Không đọc được cây trợ năng ở màn hình hiện tại." : visible;
+            }
+            if ("click_text".equals(tool)) {
+                String label = args.optString("text", "");
+                boolean ok = VoiceAgentAccessibilityService.clickText(label);
+                if (ok) Thread.sleep(500L);
+                return ok ? "Đã nhấn vào nhãn: " + label + ". Màn hình: " + VoiceAgentAccessibilityService.readScreenText()
+                    : "Không tìm thấy hoặc không nhấn được nhãn: " + label;
+            }
+            if ("scroll".equals(tool)) {
+                String direction = args.optString("direction", "");
+                boolean ok = VoiceAgentAccessibilityService.scroll(direction, args.optBoolean("long", false));
+                if (ok) Thread.sleep(450L);
+                return ok ? "Đã gửi thao tác cuộn " + direction + ". Màn hình: " + VoiceAgentAccessibilityService.readScreenText()
+                    : "Không cuộn được ở màn hình hiện tại.";
+            }
+            if ("swipe".equals(tool)) {
+                String direction = args.optString("direction", "");
+                boolean ok = VoiceAgentAccessibilityService.swipe(direction);
+                if (ok) Thread.sleep(450L);
+                return ok ? "Đã gửi thao tác vuốt " + direction + ". Màn hình: " + VoiceAgentAccessibilityService.readScreenText()
+                    : "Không vuốt được ở màn hình hiện tại.";
+            }
+            if ("type_text".equals(tool)) {
+                String value = args.optString("text", "");
+                boolean ok = VoiceAgentAccessibilityService.setFocusedText(value);
+                return ok ? "Đã nhập văn bản vào ô đang được chọn." : "Không có ô nhập đang được focus.";
+            }
+            if ("back".equals(tool)) {
+                boolean ok = VoiceAgentAccessibilityService.global("back");
+                if (ok) Thread.sleep(400L);
+                return ok ? "Đã quay lại. Màn hình: " + VoiceAgentAccessibilityService.readScreenText() : "Không thực hiện được lệnh quay lại.";
+            }
+            if ("home".equals(tool)) {
+                boolean ok = VoiceAgentAccessibilityService.global("home");
+                if (ok) Thread.sleep(400L);
+                return ok ? "Đã về màn hình chính." : "Không thực hiện được lệnh về màn hình chính.";
+            }
+            if ("search_web".equals(tool)) {
+                String query = args.optString("query", "").trim();
+                if (query.isEmpty()) return "Thiếu nội dung cần tìm.";
+                if (!hasInternet()) return "Hiện không có Internet.";
+                Intent search = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query)));
+                search.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(search);
+                Thread.sleep(1400L);
+                return "Đã mở kết quả Google cho: " + query + ". Nội dung đang hiển thị: " + VoiceAgentAccessibilityService.readScreenText();
+            }
+            return "Công cụ không được cấp quyền.";
+        } catch (Exception e) {
+            return "Thao tác gặp lỗi: " + (e.getMessage() == null ? "không xác định" : e.getMessage());
+        }
+    }
 
     private boolean hasInternet() {
         try {
