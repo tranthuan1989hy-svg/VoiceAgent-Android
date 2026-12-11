@@ -18,6 +18,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import java.util.*;
+import java.io.InputStream;
+import java.io.FileOutputStream;
+import java.io.File;
 
 public class MainActivity extends Activity {
     private TextView status, transcript, listeningLabel;
@@ -25,6 +28,7 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
     private static final int REQ_AUDIO = 21;
+    private static final int REQ_MODEL = 44;
     private final Map<String,String> apps = new LinkedHashMap<>();
     private int bg = Color.rgb(10, 16, 29);
     private int panel = Color.rgb(24, 33, 51);
@@ -152,6 +156,17 @@ public class MainActivity extends Activity {
         accessLp.topMargin = dp(10);
         page.addView(access, accessLp);
         access.setOnClickListener(v -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+
+        Button importModel = button("Chọn tệp mô hình AI đã tải (.litertlm)");
+        LinearLayout.LayoutParams modelLp = new LinearLayout.LayoutParams(-1, -2);
+        modelLp.topMargin = dp(9);
+        page.addView(importModel, modelLp);
+        importModel.setOnClickListener(v -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("*/*");
+            startActivityForResult(pick, REQ_MODEL);
+        });
 
         TextView draftTitle = text("SOẠN NỘI DUNG", 12, 0xFF9AA8BD, true);
         LinearLayout.LayoutParams draftTitleLp = new LinearLayout.LayoutParams(-1, -2);
@@ -343,6 +358,33 @@ public class MainActivity extends Activity {
                 status.setText("Đã xác nhận nội dung. Bản hiện tại chưa tự gửi trong ứng dụng khác.");
                 Toast.makeText(this,"Chưa có chức năng tự gửi.",Toast.LENGTH_LONG).show();
             }).show();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_MODEL || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            File target = LocalAiBridge.modelFile(this);
+            File parent = target.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            try (InputStream in = getContentResolver().openInputStream(data.getData());
+                 FileOutputStream out = new FileOutputStream(target)) {
+                if (in == null) throw new IllegalStateException("Không mở được tệp đã chọn.");
+                byte[] buffer = new byte[1024 * 1024];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                out.flush();
+            }
+            if (target.length() < 500_000_000L) {
+                target.delete();
+                status.setText("Tệp quá nhỏ hoặc không đúng mô hình Gemma 3 1B.");
+                return;
+            }
+            status.setText("Đã nhập mô hình AI vào điện thoại. Khởi động lại VoiceAgent để sử dụng.");
+            Toast.makeText(this, "Đã cài mô hình AI cục bộ.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            status.setText("Không nhập được mô hình: " + (e.getMessage() == null ? "lỗi tệp" : e.getMessage()));
+        }
     }
 
     @Override protected void onDestroy() {
