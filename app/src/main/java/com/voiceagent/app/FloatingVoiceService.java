@@ -210,7 +210,7 @@ public class FloatingVoiceService extends Service {
             request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
             request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
-            request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+            request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, usingOnDeviceRecognizer);
             recognizer.startListening(request);
         } catch (Exception e) { listening = false; scheduleRestart(1800); }
     }
