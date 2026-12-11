@@ -437,33 +437,22 @@ public class FloatingVoiceService extends Service {
 
     private void downloadLocalModel() {
         if (LocalAiBridge.isModelInstalled(this)) {
-            speak("Bộ não AI đã được cài. Bạn có thể trò chuyện với tôi.");
+            speak("Bộ não AI đã được cài. Bạn có thể giao yêu cầu nhiều bước.");
             return;
         }
         if (!hasInternet()) {
-            speak("Cần kết nối Wi-Fi để tải mô hình AI khoảng 529 megabyte. Sau khi tải xong, tôi có thể chạy ngoại tuyến.");
+            speak("Cần Internet để tải mô hình AI. Sau khi tải và nhập mô hình, trợ lý có thể chạy AI cục bộ.");
             return;
         }
         try {
-            String modelUrl = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm";
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(modelUrl));
-            request.setTitle("VoiceAgent - Bộ não AI Gemma 3 1B");
-            request.setDescription("Đang tải mô hình AI về điện thoại. Nên dùng Wi-Fi.");
-            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI);
-            request.setAllowedOverRoaming(false);
-            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "gemma3-1b-it-int4.litertlm");
-            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            if (manager == null) { speak("Không thể khởi động trình tải mô hình."); return; }
-            manager.enqueue(request);
-            speak("Đã bắt đầu tải bộ não AI qua Wi-Fi. Tệp khoảng 529 megabyte. Bạn có thể tiếp tục dùng điện thoại.");
-            showToast("Đang tải mô hình AI. Nếu tải lỗi, hãy chấp nhận giấy phép Gemma trên Hugging Face rồi thử lại.");
+            Intent license = new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://huggingface.co/litert-community/Gemma3-1B-IT"));
+            license.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(license);
+            speak("Tôi đã mở trang mô hình Gemma. Hãy đăng nhập và chấp nhận điều khoản Gemma, sau đó tải tệp gemma3-1b-it-int4.litertlm khoảng 584 megabyte. Quay lại VoiceAgent và chọn tệp mô hình đã tải.");
+            showToast("Sau khi tải mô hình, mở VoiceAgent và chọn tệp .litertlm để nhập.");
         } catch (Exception e) {
-            speak("Không thể tải mô hình. Hãy mở trang Hugging Face, đăng nhập và chấp nhận giấy phép Gemma trước.");
-            try {
-                Intent license = new Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/litert-community/Gemma3-1B-IT"));
-                license.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(license);
-            } catch (Exception ignored) { }
+            speak("Không mở được trang tải mô hình. Hãy thử mở Hugging Face bằng trình duyệt.");
         }
     }
 
