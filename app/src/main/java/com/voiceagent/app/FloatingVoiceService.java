@@ -17,6 +17,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Vibrator;
+import android.os.VibrationEffect;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -28,6 +30,7 @@ import android.view.View;
 import android.view.animation.AlphaAnimation;
 import android.view.animation.Animation;
 import android.widget.Toast;
+import android.widget.TextView;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Locale;
@@ -41,6 +44,9 @@ public class FloatingVoiceService extends Service {
     private TextToSpeech tts;
     private WindowManager windowManager;
     private View glowDot;
+    private TextView robotBadge;
+    private boolean usingOnDeviceRecognizer = false;
+    private boolean preferOnDeviceRecognizer = true;
     private boolean listening = false;
     private boolean armed = false;
     private long armedUntil = 0L;
@@ -59,6 +65,9 @@ public class FloatingVoiceService extends Service {
         });
         showGlowIndicator();
         beginRecognition();
+        if (!VoiceAgentAccessibilityService.isReady()) {
+            showToast("Muốn chạm, vuốt và cuộn ứng dụng khác: hãy bật VoiceAgent trong Cài đặt > Trợ năng > Ứng dụng đã cài đặt.");
+        }
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -92,14 +101,18 @@ public class FloatingVoiceService extends Service {
     private void showGlowIndicator() {
         if (Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(this)) return;
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        View dot = new View(this);
+        TextView dot = new TextView(this);
+        dot.setText("🤖");
+        dot.setTextSize(25);
+        dot.setGravity(Gravity.CENTER);
         GradientDrawable shape = new GradientDrawable();
         shape.setShape(GradientDrawable.OVAL);
-        shape.setColor(0xFF35E7D0);
-        shape.setStroke(dp(2), 0xFFFFFFFF);
+        shape.setColor(0xFF123B4A);
+        shape.setStroke(dp(2), 0xFF58F5DF);
         dot.setBackground(shape);
-        dot.setElevation(dp(9));
-        dot.setContentDescription("VoiceAgent. Chạm để nói lệnh; nói Trợ lý để gọi bằng giọng nói.");
+        dot.setElevation(dp(12));
+        dot.setContentDescription("Robot VoiceAgent. Chạm để nói lệnh; nói Trợ lý để gọi bằng giọng nói.");
+        robotBadge = dot;
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
             dp(42), dp(42),
             Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
@@ -125,6 +138,9 @@ public class FloatingVoiceService extends Service {
                 case MotionEvent.ACTION_UP:
                     if (!dragged) {
                         armed = true; armedUntil = System.currentTimeMillis() + 20000L;
+                        vibrateWake();
+                        setRobotState("armed");
+                        if (!listening) beginRecognition();
                         speak("Tôi đang nghe. Bạn hãy nói yêu cầu.");
                         showToast("Đang nghe lệnh trong 20 giây.");
                     }
@@ -149,18 +165,36 @@ public class FloatingVoiceService extends Service {
         }
         try {
             if (recognizer != null) { recognizer.destroy(); recognizer = null; }
-            if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            usingOnDeviceRecognizer = Build.VERSION.SDK_INT >= 31
+                && preferOnDeviceRecognizer && SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
+            if (usingOnDeviceRecognizer) {
                 recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
             } else {
                 recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             }
             recognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(android.os.Bundle p) { listening = true; }
+                @Override public void onReadyForSpeech(android.os.Bundle p) {
+                    listening = true;
+                    if (!armed) setRobotState("listening");
+                }
                 @Override public void onBeginningOfSpeech() { }
                 @Override public void onRmsChanged(float v) { }
                 @Override public void onBufferReceived(byte[] b) { }
                 @Override public void onEndOfSpeech() { listening = false; }
-                @Override public void onError(int e) { listening = false; scheduleRestart(1300); }
+                @Override public void onError(int e) {
+                    listening = false;
+                    // Some Samsung/Google speech services advertise on-device support but do not
+                    // have a Vietnamese offline pack. Fall back once to the normal recognizer.
+                    if (usingOnDeviceRecognizer) {
+                        preferOnDeviceRecognizer = false;
+                        usingOnDeviceRecognizer = false;
+                        setRobotState("idle");
+                        scheduleRestart(350);
+                    } else {
+                        setRobotState("idle");
+                        scheduleRestart(1500);
+                    }
+                }
                 @Override public void onResults(android.os.Bundle r) {
                     listening = false;
                     ArrayList<String> a = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -181,6 +215,34 @@ public class FloatingVoiceService extends Service {
         } catch (Exception e) { listening = false; scheduleRestart(1800); }
     }
 
+    private void vibrateWake() {
+        try {
+            Vibrator vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= 26)
+                vibrator.vibrate(VibrationEffect.createOneShot(85, VibrationEffect.DEFAULT_AMPLITUDE));
+            else vibrator.vibrate(85);
+        } catch (Exception ignored) { }
+    }
+
+    private void setRobotState(String state) {
+        if (robotBadge == null) return;
+        int fill = "working".equals(state) ? 0xFF6B3F12 :
+            ("armed".equals(state) ? 0xFF145A50 :
+            ("listening".equals(state) ? 0xFF123B4A : 0xFF18304A));
+        int stroke = "working".equals(state) ? 0xFFFFC46B :
+            ("armed".equals(state) ? 0xFF8BFFE9 : 0xFF58F5DF);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(fill);
+        bg.setStroke(dp(2), stroke);
+        robotBadge.setBackground(bg);
+        robotBadge.setAlpha("working".equals(state) ? 1.0f : 0.92f);
+        if ("working".equals(state)) robotBadge.setText("🤖");
+        else if ("armed".equals(state)) robotBadge.setText("🤖");
+        else robotBadge.setText("🤖");
+    }
+
     private void scheduleRestart(long delay) {
         handler.postDelayed(() -> { if (!destroyed) beginRecognition(); }, delay);
     }
@@ -192,8 +254,12 @@ public class FloatingVoiceService extends Service {
 
     private void processPhrase(String phrase) {
         String s = normalize(phrase);
-        int wakeAt = s.indexOf("trợ lý");
+        String wakeText = Normalizer.normalize(s, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+", "").replace('đ', 'd').replace('Đ', 'd');
+        int wakeAt = wakeText.indexOf("tro ly");
         if (wakeAt >= 0) {
+            vibrateWake();
+            setRobotState("armed");
             String command = (s.substring(0, wakeAt) + " " + s.substring(wakeAt + "trợ lý".length())).trim();
             command = command.replaceAll("\\s+", " ").trim();
             if (command.isEmpty()) {
@@ -212,6 +278,7 @@ public class FloatingVoiceService extends Service {
     private void executeCommand(String raw) {
         String s = normalize(raw);
         if (s.isEmpty()) return;
+        setRobotState("working");
 
         // Multi-step requests go to the planner before any single-command shortcut can consume them.
         boolean compound = s.contains(" rồi ") || s.contains(" sau đó ") || s.contains(" tiếp theo ")
