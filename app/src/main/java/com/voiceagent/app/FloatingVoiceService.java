@@ -6,6 +6,11 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.app.DownloadManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.os.Environment;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -143,7 +148,11 @@ public class FloatingVoiceService extends Service {
         }
         try {
             if (recognizer != null) { recognizer.destroy(); recognizer = null; }
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+            } else {
+                recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            }
             recognizer.setRecognitionListener(new RecognitionListener() {
                 @Override public void onReadyForSpeech(android.os.Bundle p) { listening = true; }
                 @Override public void onBeginningOfSpeech() { }
@@ -166,6 +175,7 @@ public class FloatingVoiceService extends Service {
             request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
             request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
             recognizer.startListening(request);
         } catch (Exception e) { listening = false; scheduleRestart(1800); }
     }
@@ -201,6 +211,23 @@ public class FloatingVoiceService extends Service {
     private void executeCommand(String raw) {
         String s = normalize(raw);
         if (s.isEmpty()) return;
+
+        if (s.contains("tải bộ não ai") || s.contains("cài bộ não ai") || s.contains("tải mô hình ai")) {
+            downloadLocalModel(); return;
+        }
+
+        if (s.startsWith("tìm kiếm ") || s.startsWith("tra cứu web ") || s.startsWith("tìm trên mạng ")) {
+            String query = s.replaceFirst("^(tìm kiếm |tra cứu web |tìm trên mạng )", "").trim();
+            if (query.isEmpty()) { speak("Bạn muốn tìm nội dung gì?"); return; }
+            if (!hasInternet()) { speak("Hiện không có Internet. Tôi sẽ dùng khả năng AI cục bộ nếu đã cài mô hình."); return; }
+            try {
+                Intent search = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query)));
+                search.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(search);
+                speak("Đang tìm kiếm trên web. Kết quả sẽ mở trong trình duyệt.");
+            } catch (Exception e) { speak("Tôi chưa mở được trình duyệt."); }
+            return;
+        }
 
         if (s.contains("dừng nghe") || s.contains("tắt trợ lý") || s.contains("ngừng hoạt động")) {
             speak("Tôi sẽ tắt nghe.");
@@ -280,8 +307,60 @@ public class FloatingVoiceService extends Service {
             reply(ok, "Đã nhấn vào " + target + ".", "Tôi không tìm thấy nút " + target + " trên màn hình. Hãy kiểm tra quyền Trợ năng."); return;
         }
 
-        speak("Tôi đã nghe: " + s + ". Lệnh này chưa được hỗ trợ.");
-        showToast("Đã nghe: " + s);
+        if (LocalAiBridge.isModelInstalled(this)) {
+            speak("Để tôi suy nghĩ một chút.");
+            LocalAiBridge.ask(this, s, new LocalAiBridge.Callback() {
+                @Override public void onResult(String answer) { speak(answer); }
+                @Override public void onError(String message) { speak(message); }
+            });
+        } else {
+            speak("Tôi đã nghe: " + s + ". Các thao tác cơ bản vẫn hoạt động. Để trò chuyện thông minh ngoại tuyến, hãy cài bộ não AI bằng câu lệnh tải bộ não AI.");
+            showToast("Chưa cài mô hình AI cục bộ.");
+        }
+    }
+
+
+    private boolean hasInternet() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            android.net.Network network = cm.getActiveNetwork();
+            NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
+            return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception e) { return false; }
+    }
+
+    private void downloadLocalModel() {
+        if (LocalAiBridge.isModelInstalled(this)) {
+            speak("Bộ não AI đã được cài. Bạn có thể trò chuyện với tôi.");
+            return;
+        }
+        if (!hasInternet()) {
+            speak("Cần kết nối Wi-Fi để tải mô hình AI khoảng 529 megabyte. Sau khi tải xong, tôi có thể chạy ngoại tuyến.");
+            return;
+        }
+        try {
+            String modelUrl = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.litertlm";
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(modelUrl));
+            request.setTitle("VoiceAgent - Bộ não AI Gemma 3 1B");
+            request.setDescription("Đang tải mô hình AI về điện thoại. Nên dùng Wi-Fi.");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI);
+            request.setAllowedOverRoaming(false);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "gemma3-1b-it-int4.litertlm");
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (manager == null) { speak("Không thể khởi động trình tải mô hình."); return; }
+            manager.enqueue(request);
+            speak("Đã bắt đầu tải bộ não AI qua Wi-Fi. Tệp khoảng 529 megabyte. Bạn có thể tiếp tục dùng điện thoại.");
+            showToast("Đang tải mô hình AI. Nếu tải lỗi, hãy chấp nhận giấy phép Gemma trên Hugging Face rồi thử lại.");
+        } catch (Exception e) {
+            speak("Không thể tải mô hình. Hãy mở trang Hugging Face, đăng nhập và chấp nhận giấy phép Gemma trước.");
+            try {
+                Intent license = new Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/litert-community/Gemma3-1B-IT"));
+                license.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(license);
+            } catch (Exception ignored) { }
+        }
     }
 
     private void reply(boolean ok, String yes, String no) { speak(ok ? yes : no); showToast(ok ? yes : no); }
