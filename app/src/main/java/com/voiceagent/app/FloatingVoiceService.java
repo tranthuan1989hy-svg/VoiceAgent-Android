@@ -17,6 +17,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.animation.AlphaAnimation;
@@ -39,6 +40,9 @@ public class FloatingVoiceService extends Service {
     private long armedUntil = 0L;
     private boolean destroyed = false;
     private long lastSpokenAt = 0L;
+    private float touchDownX, touchDownY;
+    private int windowStartX, windowStartY;
+    private boolean dragged = false;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -89,21 +93,42 @@ public class FloatingVoiceService extends Service {
         shape.setStroke(dp(2), 0xFFFFFFFF);
         dot.setBackground(shape);
         dot.setElevation(dp(9));
-        dot.setContentDescription("VoiceAgent đang nghe. Chạm để mở ứng dụng.");
-        dot.setOnClickListener(v -> {
-            Intent open = new Intent(this, MainActivity.class);
-            open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(open);
-        });
+        dot.setContentDescription("VoiceAgent. Chạm để nói lệnh; nói Trợ lý để gọi bằng giọng nói.");
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
-            dp(18), dp(18),
+            dp(42), dp(42),
             Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.TOP | Gravity.END; p.x = dp(12); p.y = dp(12);
+        p.gravity = Gravity.TOP | Gravity.END; p.x = dp(12); p.y = dp(120);
+        dot.setOnTouchListener((v, event) -> {
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_DOWN:
+                    touchDownX = event.getRawX(); touchDownY = event.getRawY();
+                    windowStartX = p.x; windowStartY = p.y; dragged = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx = event.getRawX() - touchDownX;
+                    float dy = event.getRawY() - touchDownY;
+                    if (Math.abs(dx) + Math.abs(dy) > dp(7)) dragged = true;
+                    if (dragged) {
+                        p.x = Math.max(0, windowStartX - (int) dx);
+                        p.y = Math.max(0, windowStartY + (int) dy);
+                        try { windowManager.updateViewLayout(dot, p); } catch (Exception ignored) { }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (!dragged) {
+                        armed = true; armedUntil = System.currentTimeMillis() + 20000L;
+                        speak("Tôi đang nghe. Bạn hãy nói yêu cầu.");
+                        showToast("Đang nghe lệnh trong 20 giây.");
+                    }
+                    return true;
+            }
+            return true;
+        });
         try {
             windowManager.addView(dot, p); glowDot = dot;
-            AlphaAnimation pulse = new AlphaAnimation(0.55f, 1.0f);
+            AlphaAnimation pulse = new AlphaAnimation(0.68f, 1.0f);
             pulse.setDuration(850); pulse.setRepeatMode(Animation.REVERSE); pulse.setRepeatCount(Animation.INFINITE);
             dot.startAnimation(pulse);
         } catch (Exception ignored) { }
@@ -212,6 +237,22 @@ public class FloatingVoiceService extends Service {
                 reply(ok, direction.equals("down") ? "Đã cuộn xuống." : "Đã cuộn lên.",
                     "Chưa cuộn được. Hãy bật quyền Trợ năng VoiceAgent."); return;
             }
+        }
+
+        if (s.contains("vuốt") || s.contains("lướt")) {
+            String direction = s.contains("sang trái") || s.contains("qua trái") ? "left" :
+                (s.contains("sang phải") || s.contains("qua phải") ? "right" : null);
+            if (direction != null) {
+                boolean ok = VoiceAgentAccessibilityService.swipe(direction);
+                reply(ok, direction.equals("left") ? "Đã vuốt sang trái." : "Đã vuốt sang phải.",
+                    "Chưa vuốt được. Hãy bật quyền Trợ năng VoiceAgent."); return;
+            }
+        }
+
+        if (s.startsWith("nhập ") || s.startsWith("gõ ") || s.startsWith("điền ")) {
+            String value = s.replaceFirst("^(nhập |gõ |điền )", "").trim();
+            boolean ok = VoiceAgentAccessibilityService.setFocusedText(value);
+            reply(ok, "Đã nhập nội dung.", "Không tìm thấy ô nhập đang được chọn. Hãy chạm vào ô cần nhập trước."); return;
         }
 
         String[] names = {"facebook", "zalo", "chrome", "messenger", "youtube"};
