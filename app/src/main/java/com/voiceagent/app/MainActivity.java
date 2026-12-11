@@ -23,7 +23,7 @@ import java.io.FileOutputStream;
 import java.io.File;
 
 public class MainActivity extends Activity {
-    private TextView status, transcript, listeningLabel;
+    private TextView status, transcript, listeningLabel, accessStatus;
     private EditText draft;
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
@@ -156,6 +156,24 @@ public class MainActivity extends Activity {
         accessLp.topMargin = dp(10);
         page.addView(access, accessLp);
         access.setOnClickListener(v -> startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        accessStatus = text("Đang kiểm tra quyền điều khiển…", 13, 0xFFFFC46B, false);
+        LinearLayout.LayoutParams accessStatusLp = new LinearLayout.LayoutParams(-1, -2);
+        accessStatusLp.topMargin = dp(8);
+        page.addView(accessStatus, accessStatusLp);
+
+        Button downloadModel = button("Cài bộ não AI miễn phí (tải một lần)");
+        LinearLayout.LayoutParams downloadLp = new LinearLayout.LayoutParams(-1, -2);
+        downloadLp.topMargin = dp(16);
+        page.addView(downloadModel, downloadLp);
+        downloadModel.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("Cài bộ não AI ngoại tuyến")
+            .setMessage("Mô hình Gemma 3 1B khoảng 584 MB. Bạn chỉ cần tải một lần, sau đó AI chạy ngay trên điện thoại và không tính phí API. Hugging Face yêu cầu bạn đăng nhập và tự chấp nhận giấy phép Gemma trước khi tải. Sau khi tải xong, quay lại đây và chọn tệp .litertlm.")
+            .setNegativeButton("Để sau", null)
+            .setPositiveButton("Mở trang tải", (dialog, which) -> {
+                Intent pageModel = new Intent(Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://huggingface.co/litert-community/Gemma3-1B-IT"));
+                startActivity(pageModel);
+            }).show());
 
         Button importModel = button("Chọn tệp mô hình AI đã tải (.litertlm)");
         LinearLayout.LayoutParams modelLp = new LinearLayout.LayoutParams(-1, -2);
@@ -195,6 +213,19 @@ public class MainActivity extends Activity {
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (accessStatus != null) {
+            boolean ready = VoiceAgentAccessibilityService.isReady();
+            accessStatus.setText(ready
+                ? "✓ Quyền Trợ năng đã kết nối — có thể chạm, vuốt, cuộn và đọc màn hình."
+                : "⚠ Chưa kết nối quyền Trợ năng. Bật VoiceAgent trong Cài đặt > Trợ năng > Ứng dụng đã cài đặt.");
+            accessStatus.setTextColor(ready ? 0xFF58F5DF : 0xFFFFC46B);
+        }
+        if (status != null && LocalAiBridge.isModelInstalled(this))
+            status.setText("Bộ não AI cục bộ đã được cài.");
     }
 
     private void addQuick(LinearLayout row, String label, String action) {
