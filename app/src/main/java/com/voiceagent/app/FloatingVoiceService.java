@@ -213,6 +213,26 @@ public class FloatingVoiceService extends Service {
         String s = normalize(raw);
         if (s.isEmpty()) return;
 
+        // Multi-step requests go to the planner before any single-command shortcut can consume them.
+        boolean compound = s.contains(" rồi ") || s.contains(" sau đó ") || s.contains(" tiếp theo ")
+            || s.contains(" và ") || s.contains(" đồng thời ")
+            || (s.contains("mở ") && (s.contains("tìm") || s.contains("đọc") || s.contains("cuộn")
+                || s.contains("nhấn") || s.contains("vuốt") || s.contains("nhập")));
+        if (compound && LocalAiBridge.isModelInstalled(this)) {
+            speak("Tôi đang chia yêu cầu thành các bước và kiểm tra từng bước.");
+            LocalAiBridge.runAgent(this, s, VoiceAgentAccessibilityService.readScreenText(),
+                new LocalAiBridge.AgentToolExecutor() {
+                    @Override public String execute(String tool, String argumentsJson) {
+                        return executeAgentTool(tool, argumentsJson);
+                    }
+                },
+                new LocalAiBridge.Callback() {
+                    @Override public void onResult(String answer) { speak(answer); }
+                    @Override public void onError(String message) { speak(message); }
+                });
+            return;
+        }
+
         if (s.contains("tải bộ não ai") || s.contains("cài bộ não ai") || s.contains("tải mô hình ai")) {
             downloadLocalModel(); return;
         }
