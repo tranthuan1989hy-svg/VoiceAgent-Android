@@ -281,6 +281,29 @@ public class MainActivity extends Activity {
 
     private void handleCommand(String raw) {
         String s=raw.toLowerCase(Locale.ROOT);
+        if (s.contains("đọc màn hình") || s.contains("đọc nội dung") || s.contains("đọc trang này") || s.contains("đọc thông tin")) {
+            String visible = VoiceAgentAccessibilityService.readScreenText();
+            if (visible.isEmpty()) status.setText("Không đọc được. Hãy bật quyền Trợ năng VoiceAgent.");
+            else {
+                status.setText("Đang đọc nội dung màn hình.");
+                if (tts != null) tts.speak(visible, TextToSpeech.QUEUE_FLUSH, null);
+            }
+            return;
+        }
+        if (s.contains("quay lại") || s.equals("trở lại") || s.equals("back")) {
+            status.setText(VoiceAgentAccessibilityService.global("back") ? "Đã quay lại." : "Hãy bật quyền Trợ năng VoiceAgent.");
+            return;
+        }
+        if (s.contains("màn hình chính") || s.equals("về trang chủ") || s.equals("về nhà")) {
+            status.setText(VoiceAgentAccessibilityService.global("home") ? "Đã về màn hình chính." : "Hãy bật quyền Trợ năng VoiceAgent.");
+            return;
+        }
+        if (s.startsWith("nhấn vào ") || s.startsWith("bấm vào ") || s.startsWith("chạm vào ")) {
+            String target = s.replaceFirst("^(nhấn vào |bấm vào |chạm vào )", "").trim();
+            boolean ok = VoiceAgentAccessibilityService.clickText(target);
+            status.setText(ok ? "Đã nhấn vào " + target : "Không tìm thấy " + target + " hoặc chưa bật Trợ năng.");
+            return;
+        }
         for(String app: apps.keySet()) {
             if(s.contains("mở "+app) || s.equals(app) || s.contains("vào "+app)) { openApp(app); return; }
         }
