@@ -79,7 +79,7 @@ public class FloatingVoiceService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         return b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("VoiceAgent đang hoạt động")
-            .setContentText("Nói 'Trợ lý' để gọi lệnh. Chạm đốm sáng để mở ứng dụng.")
+            .setContentText("Nói 'Trợ lý' hoặc chạm biểu tượng nổi để ra lệnh.")
             .setOngoing(true).addAction(android.R.drawable.ic_media_pause, "Tắt nghe", pending).build();
     }
 
@@ -273,6 +273,8 @@ public class FloatingVoiceService extends Service {
         if (s.startsWith("nhấn vào ")) target = s.substring("nhấn vào ".length()).trim();
         else if (s.startsWith("bấm vào ")) target = s.substring("bấm vào ".length()).trim();
         else if (s.startsWith("chạm vào ")) target = s.substring("chạm vào ".length()).trim();
+        if (target == null && s.startsWith("chọn ")) target = s.substring("chọn ".length()).trim();
+        if (target == null && s.startsWith("chọn mục ")) target = s.substring("chọn mục ".length()).trim();
         if (target != null && !target.isEmpty()) {
             boolean ok = VoiceAgentAccessibilityService.clickText(target);
             reply(ok, "Đã nhấn vào " + target + ".", "Tôi không tìm thấy nút " + target + " trên màn hình. Hãy kiểm tra quyền Trợ năng."); return;
